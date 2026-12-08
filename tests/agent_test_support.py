@@ -2,8 +2,25 @@
 """Two isolated agents + production engine using synthetic audio; never touches live audio routes."""
 import json, os, pathlib, socket, subprocess, sys, tempfile, time
 agent=pathlib.Path(sys.argv[1]).resolve(); engine=pathlib.Path(sys.argv[2]).resolve()
+_allocated_ports = set()
 def port():
-    with socket.socket() as s:s.bind(('127.0.0.1',0));return s.getsockname()[1]
+    # Agents need TCP room listeners AND UDP discovery/media sockets. A free
+    # TCP port alone says nothing about UDP availability. Do not recycle a
+    # selection within one test process, including its crash/restart cases.
+    for _ in range(128):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp, \
+             socket.socket(socket.AF_INET, socket.SOCK_STREAM) as tcp:
+            udp.bind(('127.0.0.1', 0))
+            selected = udp.getsockname()[1]
+            if selected in _allocated_ports:
+                continue
+            try:
+                tcp.bind(('127.0.0.1', selected))
+            except OSError:
+                continue
+            _allocated_ports.add(selected)
+            return selected
+    raise RuntimeError('Could not select an unused TCP/UDP test port')
 def wait(fn, label, seconds=15):
     end=time.monotonic()+seconds;last=None
     while time.monotonic()<end:
