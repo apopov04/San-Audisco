@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Private stdin key framing and playback-only test tone, using synthetic audio."""
 import json
-import math
 import os
 from pathlib import Path
 import secrets
@@ -88,12 +87,12 @@ class Peer:
                 self.process.wait()
 
 
-def unexplained_rms(samples):
-    # The fake backend measures the four source frequencies. Energy outside
-    # those tones includes the new 440 Hz diagnostic tone (and codec noise).
+def diagnostic_rms(samples):
+    # Broadband residual energy also contains Opus/clock-drift sidebands. It is
+    # not evidence of a 440 Hz leak. Use the fake backend's matched-frequency
+    # measurement, retaining the existing RMS thresholds and audible-mic checks.
     assert len(samples) >= 4, 'Too few synthetic audio measurements'
-    return statistics.median(math.sqrt(max(0, m['rms'] ** 2 -
-        sum(t ** 2 for t in m['tones']) / 2)) for m in samples)
+    return statistics.median(m['diagnostic_tone_rms'] for m in samples)
 
 
 def main():
@@ -158,6 +157,8 @@ def main():
 
             wait(audible_baseline, 'Both microphone routes did not produce a stable audible baseline')
             tone_start = time.time()
+            if marker := os.environ.get('BRIDGE_FAKE_TONE_LEAK_MARKER'):
+                Path(marker).touch()
             win.command('test_tone')
             tone_end = tone_start+1.6
             # The logger stamps windows when they finish. Wait for each sink
@@ -165,15 +166,16 @@ def main():
             wait(lambda: all(peer.metrics(sink, tone_end, time.time()) for peer, sink in sinks),
                  'Tone measurement windows did not complete', seconds=5)
             during_samples = {sink: peer.metrics(sink, tone_start+.3, tone_end) for peer, sink in sinks}
-            before = unexplained_rms(baseline_samples['win-headphones'])
-            during = unexplained_rms(during_samples['win-headphones'])
+            before = diagnostic_rms(baseline_samples['win-headphones'])
+            during = diagnostic_rms(during_samples['win-headphones'])
             assert during > before+.012, ('Diagnostic tone absent from headphones', before, during)
             for _, sink in sinks[1:]:
-                prior = unexplained_rms(baseline_samples[sink])
-                tone = unexplained_rms(during_samples[sink])
+                prior = diagnostic_rms(baseline_samples[sink])
+                tone = diagnostic_rms(during_samples[sink])
                 assert tone < max(.012, prior+.006), ('Diagnostic tone leaked into microphone', sink, prior, tone)
                 microphone = statistics.median(m['tones'][3] for m in during_samples[sink])
                 assert microphone > .06, ('Isolation tested with inaudible microphone', sink, microphone)
+            print('440 Hz RMS:', {sink: {'before': diagnostic_rms(baseline_samples[sink]), 'during': diagnostic_rms(during_samples[sink])} for _, sink in sinks}, flush=True)
             print('PASS diagnostic tone reaches headphones without entering either unmuted microphone route', flush=True)
         except Exception:
             for peer in peers:
