@@ -87,7 +87,7 @@ def build_windows(args, lock, scratch):
             raise ValueError(f'Missing app executable: {path}')
         entries.append(('app', executable, path.read_bytes()))
     entries.append(('app', 'PRIVATE_SETUP.md', (ROOT / 'PRIVATE_SETUP.md').read_bytes()))
-    for name in ('README.md', 'VALIDATION.md', 'HARDWARE_TEST.md'):
+    for name in ('LICENSE', 'README.md', 'VALIDATION.md', 'HARDWARE_TEST.md'):
         entries.append(('app', name, (ROOT / name).read_bytes()))
     for document in sorted((ROOT / 'docs').glob('*.md')):
         entries.append(('app', 'docs/' + document.name, document.read_bytes()))

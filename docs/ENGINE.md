@@ -62,3 +62,12 @@ Before the Wi-Fi buffering update, the paired CLI, using synthetic audio callbac
 
 Both interfaces reflect acknowledged controls. Failed audio streams retry; missing callbacks for two seconds trigger recovery, and macOS format/device changes invalidate streams for reopening. Recovery has automated fault-injection coverage but still requires physical unplug/sleep/Bluetooth testing. Remaining work includes filtered resampling, production signing, hardware latency measurements and performance tuning. The iPhone full audio-routing role is unsupported.
 
+
+## Connection recovery
+
+Transport resets discard old audio and block microphone delivery until fresh
+media/control acknowledgements arrive. They do not rewrite the agent-supplied
+mute preference. Readiness transitions are reported immediately rather than
+waiting for the regular one-second diagnostic interval. The room agent owns
+connection cues and renders them directly on the Output Hub physical output;
+notification PCM never enters the engine microphone or transmission paths.

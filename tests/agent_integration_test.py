@@ -91,9 +91,9 @@ with tempfile.TemporaryDirectory(prefix='san-audisco-agent-test-') as temp:
         wait(lambda:win.state()['shared_ready'] and mac.state()['shared_ready'],'room synchronized after reopen')
         assert win.call('start')['ok']
         wait(lambda:win.state()['diagnostics'].get('synchronized') and mac.state()['diagnostics'].get('synchronized'),'explicit audio restart',seconds=20)
-        assert win.state()['diagnostics']['muted'] and mac.state()['diagnostics']['muted']
-        assert win.state()['mute_reason']
-        print('PASS acknowledged room-wide Quit, saved credential reconnect without automatic restart, explicit protective mute reason')
+        assert not win.state()['diagnostics']['muted'] and not mac.state()['diagnostics']['muted']
+        assert win.state()['settings']['mute']==0 and mac.state()['settings']['mute']==0
+        print('PASS acknowledged room-wide Quit, saved credential reconnect without automatic restart, restored microphone preference')
         assert mac.call('stop')['ok']
         wait(lambda:not win.state()['running'] and not mac.state()['running'],'room-wide stop')
         assert 'Audio bridge active' not in win.state()['status'], 'Remote Stop left stale active status'

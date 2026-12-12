@@ -1,8 +1,7 @@
 # Downloads, installation, and distribution
 
-San Audisco v0.4.0 is a first GitHub **preview**, not a store release or a
-certified installer. The source repository is public under MIT. That does not
-grant rights to redistribute third-party software.
+San Audisco v0.4.1 is a desktop preview for Mac and Windows. The source
+repository is public under MIT. Third-party audio drivers have separate licenses.
 
 ## Choose the appropriate package
 
@@ -61,7 +60,8 @@ setup 1.0.0.7. A newer vendor download is not automatically validated by these
 historical tests; review compatibility before changing an existing working setup.
 
 On both computers, open San Audisco, create/join a room, select the Input and
-Output Hubs, and run Autoconfigure. Start audio and explicitly unmute when ready.
+Output Hubs, and run Autoconfigure. New rooms start muted. On later starts and reconnects, your last microphone
+setting is restored automatically, including when you left it unmuted.
 Applications with their own device overrides may need the choices shown in
 [setup guide](GETTING_STARTED.md).
 

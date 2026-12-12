@@ -131,7 +131,12 @@ class ReleaseBoundaries(unittest.TestCase):
     def test_mac_bundle_symlinks_are_rejected(self):
         path = self.app / 'Contents/Resources/README.md'
         path.unlink()
-        path.symlink_to(self.root / 'README.md')
+        try:
+            path.symlink_to(self.root / 'README.md')
+        except OSError as error:
+            if sys.platform == 'win32' and getattr(error, 'winerror', None) == 1314:
+                self.skipTest('Windows account cannot create the symlink fixture')
+            raise
         with self.assertRaisesRegex(ValueError, 'symlinks are not permitted'):
             self.package()
         self.assertFalse((self.dist / 'BUILD_INFO.json').exists())

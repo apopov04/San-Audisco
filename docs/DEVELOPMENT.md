@@ -10,8 +10,8 @@ The **Output Hub** plays the mixed audio through its selected output. The
 **Input Hub** supplies its selected microphone to both computers. These roles
 are independent and can belong to the same computer or different computers.
 
-This first GitHub preview release retains the working two-computer audio path and
-adds code cleanup, consistent release metadata, and current setup documentation.
+The v0.4.1 preview adds Output Hub connection sounds and preserves the room's
+microphone settings across starts and routine reconnections.
 The source repository is public; bundled-driver installers remain private. This is not a signed,
 notarized, or store-approved public release. See [distribution options](DISTRIBUTION.md)
 for the distinction between an app-only download and a complete private setup package.
@@ -20,7 +20,7 @@ The owner has used the preceding v0.3.3 release with Discord/video on the Mac an
 Deadlock on Windows, and with the MacBook speakers playing PC audio. These are
 successful listening reports, not measured Bluetooth latency, game benchmarks,
 or a quantified reliability guarantee. Historical test results remain in the
-version-specific validation documents; they do not automatically validate this cleanup.
+version-specific validation documents; they do not automatically validate this release.
 
 ## Current behavior
 
@@ -105,8 +105,10 @@ Balance is available in Room settings on Mac and Advanced on Windows.
   that computer; the other app stays open. Optional login
   startup is controlled locally on each computer. No login item is enabled by default.
 
-Startup, reconnect, and audio role changes protectively mute the microphone. The
-interface explains this; unmute after readiness is restored. The app's controls
+New rooms and audio role changes begin muted. Routine startup and reconnection
+preserve your last mute/unmute choice, while delivery waits for audio readiness.
+Two descending beeps signal lost audio; two ascending beeps signal recovery,
+played locally through the Output Hub's physical output. The app's controls
 operate the audio routes and do not change Discord's mute/deafen icons or bypass
 game push-to-talk. Signal meters show levels, not recordings; nothing records or
 uploads microphone content.

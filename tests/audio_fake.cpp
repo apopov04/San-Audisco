@@ -29,7 +29,9 @@ void log_metrics(const std::string& id,double squares,const std::array<double,5>
 }
 bool valid(const std::string&id){for(auto prefix:{"win-","mac-"})for(auto suffix:{"playback","mic","headphones","mic-sink"})if(id==std::string(prefix)+suffix)return true;return false;}
 }
+#ifndef BRIDGE_FAKE_CUSTOM_INVENTORY
 std::vector<AudioDevice> enumerate_audio_devices(){std::vector<AudioDevice> result;for(auto prefix:{"win-","mac-"})for(auto suffix:{"playback","mic","headphones","mic-sink"}){std::string id=std::string(prefix)+suffix;bool input=std::string(suffix)=="playback"||std::string(suffix)=="mic";result.push_back({id,id,input?2u:0u,input?0u:2u,48000});}return result;}
+#endif
 struct AudioStream::Impl {std::string id;bool input=false;AudioCallback callback;std::atomic<bool> active{false};std::thread worker;};
 AudioStream::AudioStream():impl_(std::make_unique<Impl>()){}
 AudioStream::~AudioStream(){close();}

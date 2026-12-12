@@ -212,6 +212,7 @@ int main(int argc,char** argv) {try {
     uint64_t tick=0,revision=0,authorityEpoch=0,micEnableRevision=0,remoteRevision=0,remoteEpoch=0,generation=0,nextSampleTime=0,playbackDiscontinuities=0,microphoneDiscontinuities=0;
     float playbackLevel=0,microphoneLevel=0,deliveryLevel=0,receivedMicLevel=0;
     bool wasReady=false,synchronized=false,run=true,previousMicBlocked=true,previousRemoteMicEnabled=false;
+    bool reportedReady=false,reportedSynchronized=false;
     Settings previous=settings;Commands commands;
     auto next=std::chrono::steady_clock::now(),retryHeadphones=next,retryMicrophone=next,retryPlayback=next,retryMicSink=next;
     const auto mediaEpoch=next;
@@ -226,7 +227,7 @@ int main(int argc,char** argv) {try {
         } catch(const std::exception& e){micSink.close();std::cerr<<"Microphone destination unavailable: "<<e.what()<<'\n';retryMicSink=std::chrono::steady_clock::now()+std::chrono::seconds(1);}
     };
     auto resetRemote=[&]{
-        microphoneBlocked=true;settings.globalMute=true;synchronized=false;
+        microphoneBlocked=true;synchronized=false;
         remoteRevision=remoteEpoch=0;
         jp.reset();jm.reset();decoder.reset();
         listeningMixer.requestReset(ListeningMixer::Remote);networkMicrophone.discard();
@@ -287,8 +288,8 @@ int main(int argc,char** argv) {try {
             microphoneBlocked=true;listeningBlocked=true;microphone.close();listen.close();micSink.stop();
             micIn.discard();listeningMixer.requestReset();micOut.discard();jp.reset();jm.reset();decoder.reset();
             listeningMixer.requestReset(ListeningMixer::Remote);networkMicrophone.discard();
-            // Both peers require explicit unmute after a route handover.
-            settings.globalMute=true;
+            // The agent supplies the desired mute state for a handover.
+            // Temporary route readiness must not change that shared state.
             previousMicBlocked=true;previousRemoteMicEnabled=false;resumeMicSink();retryHeadphones=retryMicrophone=began;
         }
         previous=settings;
@@ -371,7 +372,8 @@ int main(int argc,char** argv) {try {
         };
         if(settings.primary!=local)send(net::Stream::Playback,txp);
         if(settings.microphoneSource==local)send(net::Stream::Microphone,txm);
-        if(tick%200==0) {
+        if(tick%200==0||ready!=reportedReady||synchronized!=reportedSynchronized) {
+            reportedReady=ready;reportedSynchronized=synchronized;
             std::cout<<"{\"connected\":"<<(ready?"true":"false")<<",\"synchronized\":"<<(synchronized?"true":"false")<<",\"primary\":"<<int(settings.primary)
                 <<",\"authority_epoch\":"<<authorityEpoch<<",\"settings_revision\":"<<revision<<",\"peer_revision\":"<<remoteRevision<<",\"mic_source\":"<<int(settings.microphoneSource)<<",\"muted\":"<<(effective.globalMute?"true":"false")<<",\"deafen\":"<<(settings.globalDeafen?"true":"false")
                 <<",\"balance\":"<<settings.balance<<",\"master\":"<<settings.masterVolume;

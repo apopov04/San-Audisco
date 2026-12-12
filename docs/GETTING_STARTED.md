@@ -1,6 +1,6 @@
 # Get started with San Audisco
 
-[Download San Audisco](https://github.com/apopov04/San-Audisco/releases/tag/v0.4.0) for each computer. You don't need the source-code download or any developer tools.
+[Download San Audisco](https://github.com/apopov04/San-Audisco/releases/tag/v0.4.1) for each computer. You don't need the source-code download or any developer tools.
 
 ## 1. First-time audio setup
 
@@ -56,7 +56,11 @@ Apps with their own audio-device settings can override the system's choice. Thes
 
 **Why can't anyone hear me?**
 
-Check the selected Input Hub and microphone, then check mute in both San Audisco and your voice app. San Audisco starts or reconnects with the microphone muted; unmute once the connection is ready. It doesn't change Discord's mute buttons or bypass a game's push-to-talk setting.
+Check the selected Input Hub and microphone, then check mute in both San Audisco and your voice app. A new room starts muted. Later starts and reconnections preserve your last mute/unmute choice; check the microphone button if you cannot be heard. It doesn't change Discord's mute buttons or bypass a game's push-to-talk setting.
+
+**What do the connection sounds mean?**
+
+Two descending beeps mean the audio connection was interrupted. Two ascending beeps mean audio is ready. They play through the selected headphones or speakers on the Output Hub, including when its media engine has stopped. Pairing alone, Stop, and Quit do not play a disconnect cue.
 
 **How do I finish without deleting my room?**
 

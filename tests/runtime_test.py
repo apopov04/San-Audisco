@@ -146,7 +146,6 @@ class EngineControlDriver:
     def reconnect(self):
         self.epoch += 1
         self.revision += 1
-        self.settings['mute'] = 1
         self.publish()
 
 
@@ -313,8 +312,8 @@ def main():
             mac.start()
             wait_for(connected, 'restarted peer failed to reconnect', timeout=12)
             now = time.time()
-            verify('reconnect preserves mute until explicit unmute', audio(win, 'win-mic-sink', now, silent=True),
-                audio(mac, 'mac-mic-sink', now, silent=True))
+            verify('reconnect restores the previously unmuted microphone', audio(win, 'win-mic-sink', now, present=(2,)),
+                audio(mac, 'mac-mic-sink', now, present=(2,)))
             now = step(mac, 'mute 0')
             verify('restarted peer command and microphone route recover', audio(win, 'win-mic-sink', now, present=(2,)),
                 audio(mac, 'mac-mic-sink', now, present=(2,)))

@@ -1,5 +1,6 @@
 #include "bridge/agent_platform.hpp"
 #include "bridge/agent_routes.hpp"
+#include "bridge/connection_audio.hpp"
 #include "bridge/output_routing.hpp"
 #include "bridge/credentials.hpp"
 #include "bridge/control.hpp"
@@ -129,6 +130,10 @@ class Agent {
  bool auto_microphone_=false,shutting_down_=false;std::string quit_sequence_,quit_peer_error_,quit_warning_;
  Clock::time_point output_check_{},output_unhealthy_{};
  std::string output_warning_;
+ bridge::ConnectionFeedback connection_feedback_;
+ bridge::ConnectionAudio connection_audio_;
+ std::string connection_sound_error_,last_connection_sound_;
+ unsigned connection_sound_count_=0;
  bridge::Device local_slot()const{return credential_&&identity_.id>credential_->peer.id?bridge::Device::B:bridge::Device::A;}
  std::string id_for(bridge::Device slot)const{if(slot==local_slot())return identity_.id;return credential_?credential_->peer.id:std::string();}
  bridge::Device slot_for(const std::string&id)const{if(id==identity_.id)return local_slot();if(credential_&&id==credential_->peer.id)return bridge::other(local_slot());throw std::runtime_error("Unknown room device");}
@@ -226,9 +231,10 @@ class Agent {
   if(!peer_compatible_||!shared_ready_||!room_->status().connected)throw std::runtime_error("Wait for both compatible computers to synchronize");
   if(!transfer_.empty())throw std::runtime_error("Wait for hub switching to finish");
   if(recovery_required_){recovery_required_=false;persist();}
-  // Both sides independently require a muted startup, and the coordinator
-  // publishes that state before either engine can deliver microphone audio.
-  if(is_coordinator()&&notify){settings_.globalMute=true;settings_revision_=next_counter(settings_revision_);persist();snapshot();}
+  // Starting/reconnecting preserves the room's chosen mute state. The engine
+  // temporarily gates speech until both sides acknowledge that state.
+  // Keep the new Start revision: it supersedes stale handover-recovery flags.
+  if(is_coordinator()&&notify){settings_revision_=next_counter(settings_revision_);persist();snapshot();}
   wanted_=true;try{start_local();if(notify)remote_request({{"command","start"}});persist();}catch(...){wanted_=false;stop_local();persist();throw;}
  }
  void update_output(){
@@ -250,6 +256,32 @@ class Agent {
    else {if(output_unhealthy_==Clock::time_point{})output_unhealthy_=now;if(now-output_unhealthy_>=std::chrono::seconds(3)){restore_audio();}}
   }catch(const std::exception&e){output_warning_=e.what();}
  }
+ void update_connection_feedback(){
+  connection_audio_.poll();
+  const bool active=wanted_&&!shutting_down_&&transfer_.empty()&&!recovery_required_;
+  if(!active||!is_coordinator()){connection_feedback_.reset();connection_audio_.stop();return;}
+  static const Json empty=Json::object();auto it=peer_.find("diagnostics");
+  const auto& remote=it==peer_.end()?empty:*it;
+  const auto& source=settings_.microphoneSource==local_slot()?telemetry_:remote;
+  // shared_ready_ can briefly go false while an ordinary slider/mute update is
+  // awaiting its snapshot echo. That is not an audio connection interruption.
+  bool ready=engine_.running()&&room_->status().connected&&authority_ready_&&peer_compatible_
+   &&Clock::now()-last_telemetry_<std::chrono::seconds(3)
+   &&telemetry_.value("connected",false)&&telemetry_.value("synchronized",false)
+   &&remote.value("connected",false)&&remote.value("synchronized",false)
+   &&telemetry_.value("playback_ready",false)&&remote.value("playback_ready",false)
+   &&telemetry_.value("headphones_ready",false)&&source.value("microphone_ready",false)
+   &&telemetry_.value("mic_sink_ready",false)&&remote.value("mic_sink_ready",false);
+  auto cue=connection_feedback_.update(active,is_coordinator(),ready,Clock::now());
+  if(!cue)return;
+  try{
+   const auto& id=routes_["headphones_output"];
+   bridge::agent::validate_route(audio_,"headphones_output",id);
+   connection_audio_.play(*cue,id);connection_sound_error_.clear();
+   last_connection_sound_=*cue==bridge::ConnectionCue::Connected?"connected":"disconnected";
+   ++connection_sound_count_;
+  }catch(const std::exception&e){connection_sound_error_=e.what();}
+ }
  std::string secret_id()const{return "room-"+credential_->room_id;}
  std::string audio_id()const{return "audio-"+credential_->room_id;}
  void persist(){saved_["version"]=3;saved_["authority_epoch"]=authority_epoch_;saved_["settings_revision"]=settings_revision_;saved_["transfer"]=transfer_;saved_["recovery_required"]=recovery_required_;saved_["recovery_epoch"]=recovery_epoch_;saved_["recovery_revision"]=recovery_revision_;saved_["migration_pending"]=migration_pending_;saved_["name_automatic"]=name_automatic_;saved_["kind_override"]=kind_override_;saved_["device_id"]=identity_.id;saved_["name"]=identity_.name;saved_["platform"]=identity_.platform;saved_["routes"]=routes_;saved_["wanted_running"]=wanted_;saved_["auto_microphone"]=auto_microphone_;saved_["settings"]=settings_json(settings_);if(credential_){auto&c=*credential_;saved_["room"]={{"id",c.room_id},{"peer_id",c.peer.id},{"peer_name",c.peer.name},{"peer_platform",c.peer.platform},{"address",c.last_address},{"port",c.peer_port}};}else saved_.erase("room");bridge::agent::atomic_write(o_.directory/"state.json",saved_.dump(2)+"\n");}
@@ -270,7 +302,7 @@ class Agent {
    if(!lease->warning().empty()){if(!output_warning_.empty())output_warning_+="; ";output_warning_+=lease->warning();}
   }
  }
- void stop_local(bool forget_intent=false){engine_.stop();restore_audio();telemetry_=Json::object();engine_synced_=false;stdout_.clear();if(forget_intent)wanted_=false;}
+ void stop_local(bool forget_intent=false){engine_.stop();restore_audio();telemetry_=Json::object();engine_synced_=false;stdout_.clear();if(forget_intent){wanted_=false;connection_feedback_.reset();connection_audio_.stop();}}
  void quit_room(){
   shutting_down_=true;struct Reset{bool& flag;~Reset(){flag=false;}} reset{shutting_down_};wanted_=false;quit_sequence_.clear();quit_peer_error_.clear();quit_warning_.clear();persist();
   if(room_->status().connected){try{quit_sequence_=std::to_string(remote_request({{"command","stop"}}));}catch(const std::exception&e){quit_peer_error_=e.what();}}
@@ -301,7 +333,7 @@ class Agent {
   if(output_lease_)output_lease_->begin();if(input_lease_)input_lease_->begin();output_check_={};output_unhealthy_={};
   auto media=peer_.value("media_port",45670);if(media<1||media>65535)throw std::runtime_error("Invalid peer media port");auto address=room_->status().peer_address;in_addr ip{};if(inet_pton(AF_INET,address.c_str(),&ip)!=1)throw std::runtime_error("Authenticated peer address unavailable");
   std::ostringstream config;config<<"slot="<<unsigned(local_slot())<<"\npeer="<<address<<"\nport="<<o_.media_port<<"\npeer_port="<<media<<"\nkey_stdin=1\n";for(auto key:{"playback_input","microphone_output","headphones_output","physical_microphone"})config<<key<<'='<<routes_[key]<<'\n';
-  bridge::agent::atomic_write(o_.directory/"engine.conf",config.str());engine_.start(o_.engine,{"run",utf8(o_.directory/"engine.conf")});auto media_key=bridge::room::audio_key(*credential_);auto key_frame=bridge::net::key_to_hex(media_key)+"\n";sodium_memzero(media_key.data(),media_key.size());try{engine_.send(key_frame);}catch(...){sodium_memzero(key_frame.data(),key_frame.size());stop_local();throw;}sodium_memzero(key_frame.data(),key_frame.size());engine_synced_=false;stdout_.clear();telemetry_=Json::object();send_engine_state();mute_reason_="Audio started or reconnected. Unmute when ready.";message_="Starting audio on both devices…";retry_=Clock::now()+std::chrono::seconds(3);
+  bridge::agent::atomic_write(o_.directory/"engine.conf",config.str());engine_.start(o_.engine,{"run",utf8(o_.directory/"engine.conf")});auto media_key=bridge::room::audio_key(*credential_);auto key_frame=bridge::net::key_to_hex(media_key)+"\n";sodium_memzero(media_key.data(),media_key.size());try{engine_.send(key_frame);}catch(...){sodium_memzero(key_frame.data(),key_frame.size());stop_local();throw;}sodium_memzero(key_frame.data(),key_frame.size());engine_synced_=false;stdout_.clear();telemetry_=Json::object();send_engine_state();mute_reason_=settings_.globalMute?"Microphone muted from the room controls.":"";message_="Starting audio on both devices…";retry_=Clock::now()+std::chrono::seconds(3);
  }
  void apply_control(const Json&q){
   if(!is_coordinator()||!authority_ready_)throw std::runtime_error("Wait for the Output Hub to synchronize");
@@ -358,10 +390,12 @@ class Agent {
   room_->join(candidates.front(),bounded(q,"code",16));message_="Pairing securely…";return true;
  }
  void handle_telemetry(){stdout_+=engine_.read_output();if(stdout_.size()>131072){stdout_.clear();throw std::runtime_error("Audio engine output exceeded limit");}for(size_t end;(end=stdout_.find('\n'))!=stdout_.npos;){auto line=stdout_.substr(0,end);stdout_.erase(0,end+1);try{auto j=Json::parse(line);telemetry_=j;last_telemetry_=Clock::now();bool ready=j.value("connected",false)&&j.value("synchronized",false);
-    if(ready&&!engine_synced_){engine_synced_=true;message_="Audio bridge active. Unmute the microphone when ready.";}
-    if(j.contains("settings")&&!settings_.globalMute){auto actual=settings_;bridge::control::parse(actual,j.at("settings").get<std::string>());if(actual.globalMute&&j.value("settings_revision",uint64_t(0))==settings_revision_){if(is_coordinator()){settings_.globalMute=true;settings_revision_=next_counter(settings_revision_);persist();send_engine_state();snapshot();}else if(room_->status().connected)remote_request({{"command","protect_mic"}});}}
-    if(j.value("muted",true)&&mute_reason_.empty())mute_reason_="Microphone is muted after reconnect, route change, or unavailable audio device. Check readiness, then unmute.";
+    if(ready&&!engine_synced_){engine_synced_=true;message_=settings_.globalMute?"Audio bridge active. Microphone is muted.":"Audio bridge active.";}
+    // Effective engine mute can mean the connection is still warming up. It
+    // must not overwrite the user's durable, shared microphone preference.
+    if(j.value("muted",true)&&mute_reason_.empty())mute_reason_=settings_.globalMute?"Microphone muted from the room controls.":"Microphone waiting for the audio connection or selected device.";
     if(!j.value("muted",true))mute_reason_.clear();
+    update_connection_feedback();
    }catch(const Json::exception&){} }
    auto errors=engine_.read_errors();if(!errors.empty())message_=errors.substr(0,1200);
  }
@@ -377,7 +411,8 @@ if(saved_.contains("routes"))routes_=saved_["routes"].get<std::map<std::string,s
 #ifdef BRIDGE_AGENT_FAKE
   if(routes_.empty()){std::string p=o_.platform=="mac"?"mac-":"win-";routes_={{"playback_input",p+"playback"},{"microphone_output",p+"mic-sink"},{"headphones_output",p+"headphones"},{"physical_microphone",p+"mic"}};}
 #endif
-  if(saved_.contains("settings")){auto values=saved_["settings"];if(legacy_settings_){Json converted=Json::object();for(auto it=values.begin();it!=values.end();++it){auto k=it.key();if(k.starts_with("win_"))k="slot0_"+k.substr(4);if(k.starts_with("mac_"))k="slot1_"+k.substr(4);converted[k]=it.value();}values=converted;}settings_=parse_settings(values);}settings_.globalMute=true;wanted_=saved_.value("wanted_running",false);refresh();bridge::room::Config c;c.local=identity_;c.bind_address=o_.bind;c.port=o_.room_port;c.discovery_port=o_.discovery_port;if(o_.bind=="127.0.0.1")c.discovery_address="127.0.0.1";room_=std::make_unique<bridge::room::Service>(c);
+  settings_.globalMute=true;
+  if(saved_.contains("settings")){auto values=saved_["settings"];if(legacy_settings_){Json converted=Json::object();for(auto it=values.begin();it!=values.end();++it){auto k=it.key();if(k.starts_with("win_"))k="slot0_"+k.substr(4);if(k.starts_with("mac_"))k="slot1_"+k.substr(4);converted[k]=it.value();}values=converted;}settings_=parse_settings(values);}if(legacy_settings_)settings_.globalMute=true;wanted_=saved_.value("wanted_running",false);refresh();bridge::room::Config c;c.local=identity_;c.bind_address=o_.bind;c.port=o_.room_port;c.discovery_port=o_.discovery_port;if(o_.bind=="127.0.0.1")c.discovery_address="127.0.0.1";room_=std::make_unique<bridge::room::Service>(c);
   output_backend_=bridge::routing::system_backend();
   output_lease_=std::make_unique<bridge::routing::Lease>(*output_backend_,[this](const Json&j){bridge::agent::atomic_write(o_.directory/"output-restore.json",j.dump(2)+"\n");},read_json(o_.directory/"output-restore.json"));
   output_lease_->restore();output_warning_=output_lease_->warning();
@@ -396,7 +431,7 @@ if(saved_.contains("routes"))routes_=saved_["routes"].get<std::map<std::string,s
  ~Agent(){stop_local();if(credential_)sodium_memzero(credential_->secret.data(),credential_->secret.size());}
  Json status(){auto rs=room_->status();Json ds=Json::array();ds.push_back(local_info());if(!peer_.empty()){auto p=peer_;p["online"]=rs.connected;ds.push_back(p);}else if(credential_)ds.push_back({{"id",credential_->peer.id},{"name",credential_->peer.name},{"platform",credential_->peer.platform},{"online",false},{"audio_devices",Json::array()},{"setup_status","Offline"}});
   for(auto& d:ds){auto slot=slot_for(d.at("id").get<std::string>());d["slot"]=unsigned(slot);auto&r=settings_.routes[unsigned(slot)];d["mix"]={{"volume",r.volume},{"mic_muted",r.micMuted},{"deafened",r.deafened},{"silenced",r.silenced}};}
-  auto role=[&](bridge::Device d){return id_for(d);};Json nearby=Json::array();for(auto&n:room_->nearby())if(n.accepting)nearby.push_back({{"id",n.room_id},{"name",n.device.name},{"address",n.address+":"+std::to_string(n.port)}});auto diagnostics=telemetry_;diagnostics["message"]=bridge::agent::setup_status(routes_,audio_,o_.platform);diagnostics["permission_granted"]=bridge::agent::capture_authorized();diagnostics["output_routing_active"]=output_lease_&&output_lease_->active();diagnostics["output_routing_warning"]=output_warning_;diagnostics["input_routing_active"]=input_lease_&&input_lease_->active();if(!output_warning_.empty())diagnostics["message"]=output_warning_;
+  auto role=[&](bridge::Device d){return id_for(d);};Json nearby=Json::array();for(auto&n:room_->nearby())if(n.accepting)nearby.push_back({{"id",n.room_id},{"name",n.device.name},{"address",n.address+":"+std::to_string(n.port)}});auto diagnostics=telemetry_;diagnostics["message"]=bridge::agent::setup_status(routes_,audio_,o_.platform);diagnostics["permission_granted"]=bridge::agent::capture_authorized();diagnostics["output_routing_active"]=output_lease_&&output_lease_->active();diagnostics["output_routing_warning"]=output_warning_;diagnostics["input_routing_active"]=input_lease_&&input_lease_->active();diagnostics["connection_sound"]=last_connection_sound_;diagnostics["connection_sound_count"]=connection_sound_count_;diagnostics["connection_sound_error"]=connection_sound_error_;if(!output_warning_.empty())diagnostics["message"]=output_warning_;
   auto displayed=rs.error.empty()?message_:rs.error;if(rs.error.empty()){if(!output_warning_.empty())displayed=output_warning_;else if(!peer_.value("output_routing_warning",std::string()).empty())displayed=peer_.value("name",std::string("Other device"))+": "+peer_.value("output_routing_warning",std::string());}
   return {{"device_id",identity_.id},{"name",identity_.name},{"room_id",rs.room_id},{"room_port",room_->port()},{"invite_code",rs.invitation_code},{"invite_expires_seconds",rs.invitation_seconds},{"paired",credential_.has_value()},{"connected",rs.connected},{"running",engine_.running()},{"wanted_running",wanted_},{"quit_warning",quit_warning_},{"status",displayed},{"phase",rs.phase},{"mute_reason",mute_reason_},{"hub_device_id",role(settings_.primary)},{"mic_device_id",role(settings_.microphoneSource)},{"devices",ds},{"settings",settings_json(settings_)},{"discovered",nearby},{"diagnostics",diagnostics},{"pending_changes",pending_config_.size()+(transfer_.empty()?0:1)},{"protocol_version",3},{"controls_ready",authority_ready_&&peer_compatible_&&rs.connected&&transfer_.empty()&&!recovery_required_},{"compatible",peer_compatible_},{"shared_ready",shared_ready_},{"authority_epoch",authority_epoch_},{"settings_revision",settings_revision_},{"handover_active",!transfer_.empty()},{"recovery_required",recovery_required_}};
  }
@@ -427,12 +462,12 @@ if(saved_.contains("routes"))routes_=saved_["routes"].get<std::map<std::string,s
    try{bridge::credentials::store_key("room-"+key->room_id,key->secret);credential_=*key;establish_membership();persist();message_="Room paired. Choose your Input Hub, Output Hub, and audio devices.";}catch(const std::exception&e){stop_local(true);room_->forget();if(credential_)sodium_memzero(credential_->secret.data(),credential_->secret.size());credential_.reset();message_=std::string("Could not save pairing: ")+e.what();persist();}sodium_memzero(key->secret.data(),key->secret.size());
   }
   auto rs=room_->status();if(rs.generation!=room_generation_){room_generation_=rs.generation;peer_sequence_=0;pending_config_.clear();peer_compatible_=shared_ready_=authority_ready_=false;}
-  if(rs.connected&&!was_connected_){snapshot();refresh_=Clock::now();}if(!rs.connected&&was_connected_){if(!transfer_.empty())enter_recovery();stop_local();if(is_coordinator()){settings_.globalMute=true;settings_revision_=next_counter(settings_revision_);if(recovery_required_){recovery_epoch_=authority_epoch_;recovery_revision_=settings_revision_;}}persist();mute_reason_="Connection interrupted. Microphone will remain muted after reconnection.";message_="Reconnecting…";}was_connected_=rs.connected;
+  if(rs.connected&&!was_connected_){snapshot();refresh_=Clock::now();}if(!rs.connected&&was_connected_){if(!transfer_.empty())enter_recovery();stop_local();persist();mute_reason_=settings_.globalMute?"Connection interrupted. Microphone remains muted.":"Connection interrupted. Microphone will resume when audio reconnects.";message_="Reconnecting…";}was_connected_=rs.connected;
   for(int i=0;i<32;++i){auto s=room_->receive();if(!s)break;try{remote(Json::parse(*s));}catch(const std::exception&e){message_=std::string("Rejected room update: ")+e.what();}}
   if(Clock::now()>=refresh_){refresh();}if(Clock::now()>=advertise_)snapshot();
   if(wanted_&&rs.connected&&peer_compatible_&&shared_ready_&&transfer_.empty()&&!recovery_required_&&!peer_.empty()&&!engine_.running()&&Clock::now()>=retry_){retry_=Clock::now()+std::chrono::seconds(5);try{start_local();}catch(const std::exception&e){message_=e.what();}}
   if(!transfer_.empty()&&!recovery_required_&&Clock::now()>transfer_deadline_){enter_recovery();message_="Hub switch interrupted. Wait for both devices, then press Start.";snapshot();}
-  handle_telemetry();update_output();for(auto it=pending_config_.begin();it!=pending_config_.end();){if(Clock::now()>it->second){message_="Other device did not acknowledge the change. Check its connection and retry.";it=pending_config_.erase(it);}else ++it;}
+  handle_telemetry();update_output();update_connection_feedback();for(auto it=pending_config_.begin();it!=pending_config_.end();){if(Clock::now()>it->second){message_="Other device did not acknowledge the change. Check its connection and retry.";it=pending_config_.erase(it);}else ++it;}
  }
 };
 struct Client {Socket socket;std::string input,output;size_t sent=0;Clock::time_point deadline=Clock::now()+std::chrono::seconds(2);};

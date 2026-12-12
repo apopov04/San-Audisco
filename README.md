@@ -6,14 +6,14 @@
 
 ## Download
 
-| Your computer | Download v0.4.0 | Open the app |
+| Your computer | Download v0.4.1 | Open the app |
 | --- | --- | --- |
-| Windows 10 / 11 · x64 | **[Download for Windows](https://github.com/apopov04/San-Audisco/releases/download/v0.4.0/SanAudisco-Windows-x64.zip)** | Extract the ZIP, then open `SanAudisco.exe`. Keep the extracted files together. |
-| Mac · Apple Silicon · macOS 13+ | **[Download for Mac](https://github.com/apopov04/San-Audisco/releases/download/v0.4.0/SanAudisco-macOS-arm64.zip)** | Extract the ZIP, move **San Audisco.app** to Applications, then open it. |
+| Windows 10 / 11 · x64 | **[Download for Windows](https://github.com/apopov04/San-Audisco/releases/download/v0.4.1/SanAudisco-Windows-x64.zip)** | Extract the ZIP, then open `SanAudisco.exe`. Keep the extracted files together. |
+| Mac · Apple Silicon · macOS 13+ | **[Download for Mac](https://github.com/apopov04/San-Audisco/releases/download/v0.4.1/SanAudisco-macOS-arm64.zip)** | Extract the ZIP, move **San Audisco.app** to Applications, then open it. |
 
 **First time? [Follow the quick setup guide](docs/GETTING_STARTED.md).** These preview downloads contain the app; the required audio components are installed separately. No coding or developer tools needed.
 
-[All downloads and release notes](https://github.com/apopov04/San-Audisco/releases/tag/v0.4.0)
+[All downloads and release notes](https://github.com/apopov04/San-Audisco/releases/tag/v0.4.1)
 
 ## What can you do with it?
 
@@ -45,7 +45,11 @@ Your headphones stay connected to the computer you listen from. The other comput
 
 Adjust each computer's volume, mute its microphone, or deafen it. The **Global audio** controls apply to both. Changes stay in sync, so you can control the room from either computer.
 
-Stop audio when you're finished; your room is remembered for next time. Quit restores normal audio where the original devices are still available.
+**New in v0.4.1** — Two falling tones mean the audio connection dropped. Two rising tones mean audio is ready. Only the Output Hub plays these sounds.
+
+New rooms start muted. If you were unmuted before an interruption, your mic resumes automatically once both computers are ready. If you were muted, you stay muted. San Audisco also remembers your choice the next time you start audio.
+
+Stop audio when you're finished. Your room is remembered for next time. Quit restores normal audio where the original devices are still available.
 
 ## Need a hand?
 

@@ -67,16 +67,24 @@ created for migration; old manual pairing keys are never reused for room securit
 ## Recovery and safety behavior
 
 A lost room connection stops the local engine and preserves running intent.
-Authenticated reconnection retries audio startup, using protective global mute.
+Authenticated reconnection retries audio startup, preserving the acknowledged
+microphone mute/unmute preference and per-destination controls.
 Explicit Stop clears running intent. A pending reconnect can also be stopped from
 the UI. An engine exit, missing endpoint, or permission failure produces a visible
 status and bounded retry. There is no automatic Bluetooth pairing or permission
 approval, and the app never kills unrelated audio/game processes.
 
 The engine continues to handle callback stalls, device changes and network
-re-synchronization using its existing recovery logic. Protective mute is explained
-in the UI, including cases where effective muting comes from missing readiness.
-A user must explicitly unmute after a reconnect or role change.
+re-synchronization using its existing recovery logic. Effective microphone gating
+while readiness is missing never overwrites the durable room preference. A new
+room and explicit role changes still begin muted. Ambiguous authority/handover
+recovery still requires explicit Start.
+
+The Output Hub agent synthesizes two descending beeps on an active audio
+connection loss and two ascending beeps after 250 ms of stable media readiness.
+A separate short render stream targets its physical output directly, survives
+engine shutdown, and never enters either virtual cable or the network. The
+Satellite, idle pairing, explicit Stop/Quit and handover teardown remain silent.
 
 ## Setup and release boundaries
 

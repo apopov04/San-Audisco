@@ -1,4 +1,4 @@
-# San Audisco private setup (v0.4.0 preview)
+# San Audisco private setup (v0.4.1)
 
 These installers are assembled for the owner's private machines. They contain
 third-party packages, are not public release artifacts, and must not be uploaded

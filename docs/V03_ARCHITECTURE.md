@@ -45,7 +45,8 @@ On ambiguous failure, both sides stop and retain the last committed document.
 After reconnect they reconcile to the committed generation and require explicit
 Start. Recovery flags carry the epoch/revision that caused recovery, so stale
 recovery messages cannot undo a later coordinated resume. Startup is coordinated
-by the Output Hub, advances the revision and begins muted.
+by the Output Hub. Routine reconnection and session starts preserve the saved
+mute state; new rooms, role handovers and ambiguous-state recovery begin muted.
 
 ## Upgrade
 
