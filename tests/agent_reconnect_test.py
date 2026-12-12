@@ -10,6 +10,14 @@ def diagnostics(x):return x.state()['diagnostics']
 def sound_count(x):return diagnostics(x).get('connection_sound_count',0)
 def synchronized(instances):return all(diagnostics(x).get('synchronized') for x in instances)
 
+def settings_confirmed(hub, other):
+    # Media may already be synchronized while a mute update is still in flight.
+    peer = other.state()
+    local = hub.state()
+    return (peer['shared_ready'] and local['shared_ready']
+            and peer['settings_revision'] == local['settings_revision']
+            and peer['settings'] == local['settings'])
+
 with tempfile.TemporaryDirectory(prefix='san-audisco-reconnect-') as temp:
     root=pathlib.Path(temp);instances=[]
     try:
@@ -29,7 +37,8 @@ with tempfile.TemporaryDirectory(prefix='san-audisco-reconnect-') as temp:
         wait(lambda:sound_count(a)==1,'first Output Hub connect cue')
         assert sound_count(b)==0,'Satellite played a cue'
         for hub,other in ((a,b),(b,a)):
-            assert a.call('set_role',role='output',device_id=hub.state()['device_id'])['ok']
+            result=a.call('set_role',role='output',device_id=hub.state()['device_id'])
+            assert result['ok'],result
             wait(lambda:all(x.state()['shared_ready'] and not x.state()['handover_active'] and x.state()['hub_device_id']==hub.state()['device_id'] for x in instances),'output handover')
             wait(lambda:synchronized(instances),'handover media')
             wait(lambda:diagnostics(hub).get('connection_sound')=='connected','new hub ready cue')
@@ -40,6 +49,7 @@ with tempfile.TemporaryDirectory(prefix='san-audisco-reconnect-') as temp:
                 # Preserve destination-specific mute/deafen too, independently
                 # of the room's global microphone state.
                 assert hub.call('control',device_id=other.state()['device_id'],key='mute',value=1)['ok']
+                wait(lambda:settings_confirmed(hub,other),'mute settings confirmed before disconnect')
                 wait(lambda:all(x.state()['settings']['mute']==int(muted) and diagnostics(x).get('muted')==muted for x in instances),'requested microphone state')
                 before=hub.state()['settings'];count=sound_count(hub)
                 other.process.kill();other.process.wait(timeout=5)
@@ -63,6 +73,7 @@ with tempfile.TemporaryDirectory(prefix='san-audisco-reconnect-') as temp:
                     wait(lambda:diagnostics(hub).get('microphone_delivery_level',0)>.01,'audible microphone after automatic recovery')
                 print('PASS Output Hub',hub.platform,'restores',('muted' if muted else 'unmuted'),'with one disconnect/reconnect cue',flush=True)
                 assert hub.call('control',device_id=other.state()['device_id'],key='mute',value=0)['ok']
+                wait(lambda:settings_confirmed(hub,other),'destination unmute confirmed before next action')
         count=sound_count(b)
         assert a.call('stop')['ok']
         wait(lambda:all(not x.state()['running'] and not x.state()['wanted_running'] for x in instances),'explicit stop')
