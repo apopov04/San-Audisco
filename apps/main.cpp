@@ -1,4 +1,5 @@
 #include "bridge/deadline_wait.hpp"
+#include "bridge/media_clock.hpp"
 #include "bridge/audio.hpp"
 #include "bridge/engine.hpp"
 #include "bridge/transport.hpp"
@@ -209,13 +210,14 @@ int main(int argc,char** argv) {try {
     Engine engine(local);net::JitterBuffer jp{32,4},jm{32,4};net::AudioDecoder decoder;
     std::array<float,480> lp{},lm{},rm{},localMic{},txp{},txm{};
     std::array<int16_t,480> wire{};
-    uint64_t tick=0,revision=0,authorityEpoch=0,micEnableRevision=0,remoteRevision=0,remoteEpoch=0,generation=0,nextSampleTime=0,playbackDiscontinuities=0,microphoneDiscontinuities=0;
+    uint64_t tick=0,revision=0,authorityEpoch=0,micEnableRevision=0,remoteRevision=0,remoteEpoch=0,generation=0,playbackDiscontinuities=0,microphoneDiscontinuities=0;
     float playbackLevel=0,microphoneLevel=0,deliveryLevel=0,receivedMicLevel=0;
     bool wasReady=false,synchronized=false,run=true,previousMicBlocked=true,previousRemoteMicEnabled=false;
     bool reportedReady=false,reportedSynchronized=false;
     Settings previous=settings;Commands commands;
-    auto next=std::chrono::steady_clock::now(),retryHeadphones=next,retryMicrophone=next,retryPlayback=next,retryMicSink=next;
-    const auto mediaEpoch=next;
+    const auto start=std::chrono::steady_clock::now();
+    auto retryHeadphones=start,retryMicrophone=start,retryPlayback=start,retryMicSink=start;
+    MediaClock mediaClock(start);
     DeadlineWait workerPacer;
     auto resumeMicSink=[&]{
         if(micSink.running()||std::chrono::steady_clock::now()<retryMicSink)return;
@@ -236,13 +238,7 @@ int main(int argc,char** argv) {try {
     };
     while(run) {
         auto began=std::chrono::steady_clock::now();
-        // Sender stalls must leave a hole in media time. Incrementing only a
-        // worker tick would make resumed packets permanently older than the
-        // receiver's PLC clock. Keep timestamps aligned to 240-frame packets
-        // and strictly increasing even during brief scheduler catch-up bursts.
-        const auto elapsedMs=std::chrono::duration_cast<std::chrono::milliseconds>(began-mediaEpoch).count();
-        const auto sampleTime=std::max(nextSampleTime,uint64_t(elapsedMs/5)*240);
-        nextSampleTime=sampleTime+240;
+        const auto sampleTime=mediaClock.beginBlock(began);
         commands.poll([&](const std::string& line){
             if(line=="quit"){run=false;return;}
             if(line=="test_tone"){testToneFrames.store(96000,std::memory_order_relaxed);return;}
@@ -386,9 +382,8 @@ int main(int argc,char** argv) {try {
                 <<",\"rejected\":"<<network.rejected_packets()<<",\"drops\":"<<playbackIn.dropped.load()<<",\"settings\":"<<quote(control::snapshot(settings))<<"}"<<std::endl;
             playbackLevel=microphoneLevel=deliveryLevel=receivedMicLevel=0;
         }
-        ++tick;next+=std::chrono::milliseconds(5);
-        if(next<began-std::chrono::milliseconds(20))next=began+std::chrono::milliseconds(5);
-        if(!workerPacer.until(next))throw std::runtime_error("Worker timer wait failed: "+std::to_string(workerPacer.last_error()));
+        ++tick;
+        if(!workerPacer.until(mediaClock.deadline()))throw std::runtime_error("Worker timer wait failed: "+std::to_string(workerPacer.last_error()));
     }
     microphoneBlocked=true;listeningBlocked=true;
     microphone.close();listen.close();playback.close();micSink.close();return 0;

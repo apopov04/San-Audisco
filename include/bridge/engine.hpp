@@ -9,12 +9,14 @@ namespace bridge {
 enum class Device : unsigned { A = 0, B = 1 };
 constexpr Device other(Device d) noexcept { return d == Device::A ? Device::B : Device::A; }
 struct RouteSettings {
+    bool operator==(const RouteSettings&) const = default;
     float volume = 1.0f;
     bool micMuted = false;
     bool silenced = false;
     bool deafened = false;
 };
 struct Settings {
+    bool operator==(const Settings&) const = default;
     Device primary = Device::A;
     Device microphoneSource = Device::B;
     std::array<RouteSettings, 2> routes{};

@@ -19,6 +19,16 @@ with tempfile.TemporaryDirectory(prefix='san-concurrent-') as temp:
     try:
         from concurrent.futures import ThreadPoolExecutor
         wait(lambda:a.state()['shared_ready'] and b.state()['shared_ready'],'ready for concurrent controls')
+        # A committed local change is not yet a shared one. The command reply
+        # is captured on the agent thread before it can read the peer's echo.
+        changed=a.call('control',device_id=b.state()['device_id'],key='volume',value=.63)
+        assert changed['ok'] and not changed['state']['shared_ready'],changed
+        revision=changed['state']['settings_revision']
+        wait(lambda:all(x.state()['shared_ready'] and x.state()['settings_revision']==revision
+                        for x in (a,b)), 'peer acknowledged volume revision')
+        repeated=a.call('control',device_id=b.state()['device_id'],key='volume',value=.63)
+        assert repeated['ok'] and repeated['state']['shared_ready'],repeated
+        assert repeated['state']['settings_revision']==revision,'Repeated volume invalidated handover readiness'
         before=a.state()['settings_revision']
         def controls(instance,key):
             for i in range(20):

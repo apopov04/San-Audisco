@@ -72,8 +72,11 @@ with tempfile.TemporaryDirectory(prefix='san-audisco-agent-test-') as temp:
                     assert st['diagnostics'].get('microphone_ready')==(st['device_id']==source)
                 assert mac.call('control',key='mute',value=0)['ok']
                 wait(lambda:all(not x.state()['diagnostics'].get('muted',True) for x in (win,mac)),'unmute after handover')
-                assert win.call('control',device_id=mid,key='volume',value=.63)['ok']
-                wait(lambda:all(abs(next(d['mix']['volume'] for d in x.state()['devices'] if d['id']==mid)-.63)<.001 for x in (win,mac)),'controls follow new coordinator')
+                # Exercise a real change on every handover. Checking a value
+                # left over from the previous round can pass before delivery.
+                volume=.63 if source==wid else .52
+                assert win.call('control',device_id=mid,key='volume',value=volume)['ok']
+                wait(lambda:all(abs(next(d['mix']['volume'] for d in x.state()['devices'] if d['id']==mid)-volume)<.001 for x in (win,mac)),'controls follow new coordinator')
         print('PASS all four output/input role assignments, live handover, source routing and settings authority on either participant')
         # Explicit Quit stops the shared session and clears restart intent on both.
         assert mac.call('quit')['ok'];mac.process.wait(timeout=5)

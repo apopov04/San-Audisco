@@ -173,7 +173,11 @@ class Agent {
   }else if(!is_coordinator()&&id_for(candidate.primary)==credential_->peer.id&&revision>=settings_revision_){
    // Ordinary snapshots cannot change either role; those require the handover.
    if(candidate.primary!=settings_.primary||candidate.microphoneSource!=settings_.microphoneSource)throw std::runtime_error("Role changed without handover");
+   // Acknowledge a new mixer revision immediately. Waiting for the periodic
+   // inventory snapshot can otherwise block handover for a full second.
+   const bool changed=revision!=settings_revision_;
    adopt_shared(j);
+   if(changed)snapshot();
   }
  }
  void enter_recovery(){stop_local(true);authority_ready_=false;if(!recovery_required_){recovery_epoch_=authority_epoch_;recovery_revision_=settings_revision_;}recovery_required_=true;persist();}
@@ -342,7 +346,13 @@ class Agent {
   if(!id.empty()){auto slot=slot_for(id);if(key!="volume"&&key!="mute"&&key!="deafen"&&key!="silence")throw std::runtime_error("Invalid device control");key="slot"+std::to_string(unsigned(slot))+"_"+key;}
   if(key=="primary"||key=="mic_source")throw std::runtime_error("Use the device-ID role selector");
   float value=q.at("value").get<float>();auto next=settings_;if(!bridge::control::update(next,key,value))throw std::runtime_error("Invalid mixer setting");
-  auto nextRevision=next_counter(settings_revision_);settings_=next;settings_revision_=nextRevision;persist();send_engine_state();snapshot();
+  // Repeated slider events must not invalidate an acknowledged revision.
+  if(next==settings_)return;
+  auto nextRevision=next_counter(settings_revision_);settings_=next;settings_revision_=nextRevision;
+  // Mixer controls remain usable via authority_ready_, but hub changes
+  // require a matching snapshot for this revision, not the previous one.
+  shared_ready_=false;
+  persist();send_engine_state();snapshot();
   if(key=="mute")mute_reason_=value?"Microphone muted from the room controls.":"";
   message_="Room settings applied by the Output Hub.";
  }

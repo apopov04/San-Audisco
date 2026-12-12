@@ -65,6 +65,19 @@ Both interfaces reflect acknowledged controls. Failed audio streams retry; missi
 
 ## Connection recovery
 
+The audio worker advances its deadline and packet timestamp together, in
+5 ms steps. After a delayed wakeup it can process up to twelve missed blocks
+in addition to the current block. Longer suspensions skip whole blocks and
+leave a gap in the stream. This keeps the clock aligned without increasing
+the normal listening buffer. Audio already lost to an underrun cannot be
+recovered by this mechanism.
+
+The Output Hub ignores mixer requests that repeat the current value.
+After a real change, it waits for the other computer to confirm the new
+settings before accepting a hub switch. The other computer sends that
+confirmation as soon as it applies the revision. Mixer controls remain usable
+while the confirmation is in flight.
+
 Transport resets discard old audio and block microphone delivery until fresh
 media/control acknowledgements arrive. They do not rewrite the agent-supplied
 mute preference. Readiness transitions are reported immediately rather than
